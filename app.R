@@ -1164,8 +1164,11 @@ ui <- page_fluid(
       .midseason-section .midseason-intro { color:#718397; font-size:12px; margin:0 0 15px; }
       .midseason-summary-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
       .midseason-team-summary-table { width:100%; table-layout:fixed; }
-      .midseason-team-summary-table th:first-child,.midseason-team-summary-table td:first-child { width:70%; }
-      .midseason-team-summary-table th:last-child,.midseason-team-summary-table td:last-child { width:30%; text-align:center; }
+      .midseason-team-summary-table th:first-child,.midseason-team-summary-table td:first-child { width:72%; }
+      .midseason-team-summary-table th:last-child,.midseason-team-summary-table td:last-child { width:28%; }
+      .midseason-table { width:100%; border-collapse:collapse; font-size:14px; }
+      .midseason-table th,.midseason-table td { padding:13px 14px; border-bottom:1px solid #e2e9ef; text-align:center !important; vertical-align:middle; white-space:nowrap; }
+      .midseason-table th { color:#52677b; font-size:11px; text-transform:uppercase; letter-spacing:.05em; border-bottom:2px solid #17324d; }
       .midseason-summary-card { background:#f2f5f8; border:1px solid #e0e7ee; border-radius:10px; padding:14px; }
       .midseason-summary-label { color:#718397; font-size:10px; font-weight:900; letter-spacing:.08em; text-transform:uppercase; }
       .midseason-summary-value { color:#17324d; font-size:27px; font-weight:900; margin-top:3px; }
@@ -1175,6 +1178,10 @@ ui <- page_fluid(
       .midseason-table th { color:#52677b; font-size:10px; text-transform:uppercase; letter-spacing:.05em; border-bottom:2px solid #17324d; }
       .midseason-table td:first-child,.midseason-table th:first-child { text-align:left; font-weight:800; }
       .midseason-table tbody tr:nth-child(even) td { background:#f7f9fb; }
+      .attack-efficiency-table th,.attack-efficiency-table td { text-align:center !important; vertical-align:middle; }
+      .attack-efficiency-table { font-size:14px; }
+      .attack-efficiency-table th { font-size:11px; }
+      .attack-efficiency-table td { padding:12px 14px; }
       .midseason-note { color:#718397; font-size:11px; margin-top:10px; line-height:1.5; }
       .midseason-court { max-width:620px; margin:12px auto 6px; border:4px solid #fff; outline:2px solid #9aa9b6;
         border-radius:4px; overflow:hidden; background:#f4c98b; box-shadow:0 3px 12px rgba(23,50,77,.10); }
@@ -2254,6 +2261,33 @@ server <- function(input, output, session) {
       }
     }
 
+    # Add the supplied team-level serving and out-of-system metrics to the summary.
+    if (nrow(summary_details)) {
+      summary_details$label[summary_details$label == "Blowout Sets Forced"] <-
+        "Blowout Sets Forced (score difference ≥ 8)"
+      summary_details$label[summary_details$label == "Blowout Sets Allowed"] <-
+        "Blowout Sets Allowed (score difference ≥ 8)"
+      summary_details$label[summary_details$label == "Close Sets"] <-
+        "Close Sets (score within 2–3 points)"
+    }
+    additional_team_metrics <- data.frame(
+      label = c(
+        "Huskies OOS Efficiency",
+        "Opponent OOS Efficiency",
+        "Ace : Error",
+        "Serve Error %",
+        "Ace %",
+        "Serve-in % in PS",
+        "Value of an Ace",
+        "Value of an Error",
+        "Break-even Ace : Error Ratio"
+      ),
+      value = c("0.103", "0.123", "47:117", "18.3%", "7.3%", "44.4%",
+                "0.556", "0.444", "0.799"),
+      stringsAsFactors = FALSE
+    )
+    summary_details <- rbind(summary_details, additional_team_metrics)
+
     summary_cards <- list(
       div(class = "midseason-summary-card",
         div(class = "midseason-summary-label", "Conference record"),
@@ -2438,7 +2472,7 @@ server <- function(input, output, session) {
             h3("ATTACK TYPE SUMMARY", style = "margin:0;"),
             selectInput("midseason_attack_phase_filter", NULL,
               choices = c("All" = "All", "First Ball (FB)" = "FB", "Transition" = "Transition"),
-              selected = "All", width = "190px")
+              selected = phase, width = "190px")
           ),
           tags$div(class = "table-responsive attack-efficiency-wrap",
             tags$table(class = "table table-sm table-striped attack-efficiency-table",
