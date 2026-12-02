@@ -1162,7 +1162,10 @@ ui <- page_fluid(
         padding:20px; margin:18px 0; box-shadow:0 3px 12px rgba(23,50,77,.045); }
       .midseason-section h3 { margin:0 0 5px; color:#17324d; font-weight:900; }
       .midseason-section .midseason-intro { color:#718397; font-size:12px; margin:0 0 15px; }
-      .midseason-summary-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+      .midseason-summary-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+      .midseason-team-summary-table { width:100%; table-layout:fixed; }
+      .midseason-team-summary-table th:first-child,.midseason-team-summary-table td:first-child { width:70%; }
+      .midseason-team-summary-table th:last-child,.midseason-team-summary-table td:last-child { width:30%; text-align:center; }
       .midseason-summary-card { background:#f2f5f8; border:1px solid #e0e7ee; border-radius:10px; padding:14px; }
       .midseason-summary-label { color:#718397; font-size:10px; font-weight:900; letter-spacing:.08em; text-transform:uppercase; }
       .midseason-summary-value { color:#17324d; font-size:27px; font-weight:900; margin-top:3px; }
@@ -2257,10 +2260,7 @@ server <- function(input, output, session) {
         div(class = "midseason-summary-value", record)),
       div(class = "midseason-summary-card",
         div(class = "midseason-summary-label", "Division standing"),
-        div(class = "midseason-summary-value", standing)),
-      div(class = "midseason-summary-card",
-        div(class = "midseason-summary-label", "Team"),
-        div(class = "midseason-summary-value", team_name))
+        div(class = "midseason-summary-value", standing))
     )
 
     detail_rows <- if (nrow(summary_details)) {
@@ -2276,24 +2276,31 @@ server <- function(input, output, session) {
       rot <- rotation_raw
       rot <- rot[!is.na(rot[[1]]) & grepl("^R[1-6]$", trimws(as.character(rot[[1]]))), , drop = FALSE]
       if (nrow(rot)) {
-        # Source workbook has no label in its fourth column; preserve its values
-        # and identify it transparently rather than inventing a metric name.
-        rot_headers <- c("Rotation", "PS%", "SO%", "Additional source value")
+        rot_ps <- suppressWarnings(as.numeric(rot[[2]]))
+        rot_so <- suppressWarnings(as.numeric(rot[[3]]))
+        rot_sum <- rot_ps + rot_so
+        column_fill <- function(x) {
+          finite <- x[is.finite(x)]
+          if (!length(finite)) return(rep("#f1f3f5", length(x)))
+          rng <- range(finite)
+          if (diff(rng) < 1e-9) rng <- rng + c(-0.5, 0.5)
+          vapply(x, function(value) midseason_colour(value, rng[1], rng[2]), character(1))
+        }
+        ps_fills <- column_fill(rot_ps)
+        so_fills <- column_fill(rot_so)
+        sum_fills <- column_fill(rot_sum)
         rotation_rows <- lapply(seq_len(nrow(rot)), function(i) {
-          ps <- suppressWarnings(as.numeric(rot[[2]][i]))
-          so <- suppressWarnings(as.numeric(rot[[3]][i]))
-          extra <- suppressWarnings(as.numeric(rot[[4]][i]))
           tags$tr(
             tags$td(as.character(rot[[1]][i])),
-            tags$td(style = paste0("background:", midseason_colour(ps), ";font-weight:900;"),
-                    if (is.finite(ps)) sprintf("%.1f%%", ps) else "—"),
-            tags$td(style = paste0("background:", midseason_colour(so), ";font-weight:900;"),
-                    if (is.finite(so)) sprintf("%.1f%%", so) else "—"),
-            tags$td(style = paste0("background:", midseason_colour(extra), ";font-weight:900;"),
-                    if (is.finite(extra)) sprintf("%.1f", extra) else "—")
+            tags$td(style = paste0("background:", ps_fills[i], ";font-weight:900;"),
+                    if (is.finite(rot_ps[i])) sprintf("%.1f%%", rot_ps[i]) else "—"),
+            tags$td(style = paste0("background:", so_fills[i], ";font-weight:900;"),
+                    if (is.finite(rot_so[i])) sprintf("%.1f%%", rot_so[i]) else "—"),
+            tags$td(style = paste0("background:", sum_fills[i], ";font-weight:900;"),
+                    if (is.finite(rot_sum[i])) sprintf("%.1f", rot_sum[i]) else "—")
           )
         })
-        midseason_table(rot_headers, rotation_rows)
+        midseason_table(c("Rotation", "PS%", "SO%", "PS% + SO%"), rotation_rows)
       } else div(class = "detail-empty", "No R1–R6 rotation rows found.")
     } else div(class = "detail-empty", "Rotation workbook is missing or empty.")
 
@@ -2328,7 +2335,7 @@ server <- function(input, output, session) {
         paste("Serve profile workbook is missing expected columns:", paste(setdiff(required_serve, names(serve_raw)), collapse = ", ")))
     } else div(class = "detail-empty", "Serve profile workbook is missing or empty.")
 
-    # 4. OPPONENT OFFENCE TABLE + COURT SIDE SUMMARY
+    # 4. OPPONENT OFFENCE SUMMARY + COURT SIDE SUMMARY
     opponent_table_ui <- div(class = "detail-empty", "Opponent offence workbook is missing or empty.")
     court_ui <- div(class = "detail-empty", "No opponent attack-side data is available.")
     if (!is.null(opponent_raw) && nrow(opponent_raw)) {
@@ -2340,34 +2347,106 @@ server <- function(input, output, session) {
         for (nm in c("Attempts", "Kills", "Error", "FB Eff.", "Transition Eff.", "Total Eff.")) {
           opp[[nm]] <- suppressWarnings(as.numeric(as.character(opp[[nm]])))
         }
-        # The source workbook uses merged attack-type cells. Fill those labels down
-        # only for display and aggregation; all counts remain as supplied.
+        # Fill merged attack-type labels before aggregation.
         for (i in seq_len(nrow(opp))) {
           if (is.na(opp[["Attack Type"]][i]) || !nzchar(trimws(opp[["Attack Type"]][i]))) {
             if (i > 1) opp[["Attack Type"]][i] <- opp[["Attack Type"]][i - 1]
           }
         }
-        opp[["Previous Play"]] <- ifelse(is.na(opp[["Previous Play"]]) | !nzchar(as.character(opp[["Previous Play"]])),
-                                          "—", as.character(opp[["Previous Play"]]))
-        opp_rows <- lapply(seq_len(nrow(opp)), function(i) {
-          fmt_eff <- function(x) if (is.finite(x)) sprintf("%.3f", x) else "—"
-          tags$tr(
-            tags$td(as.character(opp[["Attack Type"]][i])),
-            tags$td(as.character(opp[["Previous Play"]][i])),
-            tags$td(if (is.finite(opp[["Attempts"]][i])) as.character(round(opp[["Attempts"]][i])) else "—"),
-            tags$td(if (is.finite(opp[["Kills"]][i])) as.character(round(opp[["Kills"]][i])) else "—"),
-            tags$td(if (is.finite(opp[["Error"]][i])) as.character(round(opp[["Error"]][i])) else "—"),
-            tags$td(fmt_eff(opp[["FB Eff."]][i])),
-            tags$td(fmt_eff(opp[["Transition Eff."]][i])),
-            tags$td(fmt_eff(opp[["Total Eff."]][i]))
+        opp[["Previous Play"]] <- trimws(as.character(opp[["Previous Play"]]))
+        opp[["Previous Play"]][is.na(opp[["Previous Play"]]) | !nzchar(opp[["Previous Play"]])] <- "—"
+
+        attack_types <- unique(opp[["Attack Type"]][!is.na(opp[["Attack Type"]]) & nzchar(opp[["Attack Type"]])])
+        safe_sum <- function(x) sum(x[is.finite(x)], na.rm = TRUE)
+        calc_eff <- function(k, e, a) if (is.finite(a) && a > 0) (k - e) / a else NA_real_
+        attack_summary_mid <- lapply(attack_types, function(attack) {
+          one <- opp[opp[["Attack Type"]] == attack, , drop = FALSE]
+          fb <- one[toupper(one[["Previous Play"]]) %in% c("FB", "FIRST BALL"), , drop = FALSE]
+          tr <- one[toupper(one[["Previous Play"]]) == "TRANSITION", , drop = FALSE]
+          fb_a <- safe_sum(fb[["Attempts"]]); fb_k <- safe_sum(fb[["Kills"]]); fb_e <- safe_sum(fb[["Error"]])
+          tr_a <- safe_sum(tr[["Attempts"]]); tr_k <- safe_sum(tr[["Kills"]]); tr_e <- safe_sum(tr[["Error"]])
+          all_a <- safe_sum(one[["Attempts"]]); all_k <- safe_sum(one[["Kills"]]); all_e <- safe_sum(one[["Error"]])
+          data.frame(
+            `Attack Type` = attack,
+            Attempts = all_a, Kills = all_k, Errors = all_e,
+            `FB Attempts` = fb_a, `FB Kills` = fb_k, `FB Errors` = fb_e,
+            `Transition Attempts` = tr_a, `Transition Kills` = tr_k, `Transition Errors` = tr_e,
+            `FB Eff.` = calc_eff(fb_k, fb_e, fb_a),
+            `Transition Eff.` = calc_eff(tr_k, tr_e, tr_a),
+            `Total Eff.` = calc_eff(all_k, all_e, all_a),
+            check.names = FALSE
           )
         })
-        opponent_table_ui <- div(class = "midseason-table-wrap",
-          midseason_table(c("Attack type", "Previous play", "Attempts", "Kills", "Errors",
-                            "FB efficiency", "Transition efficiency", "Total efficiency"), opp_rows))
+        attack_summary_mid <- do.call(rbind, attack_summary_mid)
 
-        # Only attack labels explicitly tagged LS/RS in the workbook are assigned
-        # to a court side. Unlabelled attack codes are not guessed or reclassified.
+        phase <- input$midseason_attack_phase_filter
+        if (is.null(phase) || !nzchar(phase)) phase <- "All"
+        if (identical(phase, "FB")) {
+          shown <- data.frame(
+            `Attack Type` = attack_summary_mid[["Attack Type"]],
+            Attempts = attack_summary_mid[["FB Attempts"]],
+            Kills = attack_summary_mid[["FB Kills"]],
+            Errors = attack_summary_mid[["FB Errors"]],
+            `FB Eff.` = attack_summary_mid[["FB Eff."]],
+            check.names = FALSE
+          )
+        } else if (identical(phase, "Transition")) {
+          shown <- data.frame(
+            `Attack Type` = attack_summary_mid[["Attack Type"]],
+            Attempts = attack_summary_mid[["Transition Attempts"]],
+            Kills = attack_summary_mid[["Transition Kills"]],
+            Errors = attack_summary_mid[["Transition Errors"]],
+            `Transition Eff.` = attack_summary_mid[["Transition Eff."]],
+            check.names = FALSE
+          )
+        } else {
+          shown <- attack_summary_mid[, c("Attack Type", "Attempts", "Kills", "Errors",
+                                          "FB Eff.", "Transition Eff.", "Total Eff."), drop = FALSE]
+        }
+
+        efficiency_fill_mid <- function(x) {
+          if (!is.finite(x)) return("#F3F5F7")
+          stops <- c(-0.20, 0.10, 0.40, 0.60)
+          cols <- c("#F5D9D7", "#F7EBCB", "#DCEBD9", "#BFDCC5")
+          x <- max(min(x, max(stops)), min(stops))
+          j <- max(which(stops <= x))
+          if (j == length(stops)) return(cols[j])
+          a <- (x - stops[j]) / (stops[j + 1] - stops[j])
+          c1 <- grDevices::col2rgb(cols[j]); c2 <- grDevices::col2rgb(cols[j + 1])
+          grDevices::rgb((c1[1,1] + a * (c2[1,1] - c1[1,1]))/255,
+                         (c1[2,1] + a * (c2[2,1] - c1[2,1]))/255,
+                         (c1[3,1] + a * (c2[3,1] - c1[3,1]))/255)
+        }
+        eff_cols <- intersect(c("FB Eff.", "Transition Eff.", "Total Eff."), names(shown))
+        body_rows <- lapply(seq_len(nrow(shown)), function(i) {
+          cells <- lapply(names(shown), function(nm) {
+            value <- shown[[nm]][i]
+            if (nm %in% c("Attempts", "Kills", "Errors")) {
+              tags$td(if (is.finite(value)) as.character(as.integer(round(value))) else "—")
+            } else if (nm %in% eff_cols) {
+              label <- if (is.finite(value)) sprintf("%.3f", value) else "—"
+              tags$td(label, style = paste0("background-color:", efficiency_fill_mid(as.numeric(value)),
+                ";font-weight:800;text-align:center;border-radius:3px;"))
+            } else {
+              tags$td(as.character(value), style = "font-weight:700;")
+            }
+          })
+          tags$tr(cells)
+        })
+        opponent_table_ui <- div(class = "chart-card table-wrap attack-summary-card",
+          div(style = "display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:10px;flex-wrap:wrap;",
+            h3("ATTACK TYPE SUMMARY", style = "margin:0;"),
+            selectInput("midseason_attack_phase_filter", NULL,
+              choices = c("All" = "All", "First Ball (FB)" = "FB", "Transition" = "Transition"),
+              selected = "All", width = "190px")
+          ),
+          tags$div(class = "table-responsive attack-efficiency-wrap",
+            tags$table(class = "table table-sm table-striped attack-efficiency-table",
+              tags$thead(tags$tr(lapply(names(shown), tags$th))),
+              tags$tbody(body_rows)))
+        )
+
+        # Preserve court-side totals from explicitly labelled LS/RS source rows.
         side_kills <- c(Left = 0, Right = 0)
         for (side in c("Left", "Right")) {
           marker <- if (side == "Left") "\\(LS" else "\\(RS"
@@ -2420,15 +2499,15 @@ server <- function(input, output, session) {
           h3("TEAM OVERVIEW"),
           p(class = "midseason-intro", "Conference record and standing, followed by the remaining team summary details."),
           div(class = "midseason-summary-grid", summary_cards),
-          div(class = "midseason-table-wrap", style = "margin-top:14px;",
-            midseason_table(c("Team summary", "Value"), detail_rows))
+          div(class = "midseason-table-wrap midseason-team-summary-wrap", style = "margin-top:14px;",
+            midseason_table(c("Team summary", "Value"), detail_rows, class = "midseason-table midseason-team-summary-table"))
         ),
 
         div(class = "midseason-section",
           h3("ROTATION PERFORMANCE"),
           p(class = "midseason-intro", "Rotation performance with blowout sets excluded, as supplied in the source workbook. Higher percentages are shaded greener."),
           div(class = "midseason-table-wrap", rotation_table_ui),
-          p(class = "midseason-note", "The fourth source column has no header in the workbook. Its values are shown without assigning an unverified metric name.")
+          p(class = "midseason-note", "PS% + SO% is the sum of the two rotation percentages. Heatmap colours are scaled independently within each metric column.")
         ),
 
         div(class = "midseason-section",
@@ -2440,7 +2519,7 @@ server <- function(input, output, session) {
 
         div(class = "midseason-section",
           h3("OPPONENT OFFENCE"),
-          p(class = "midseason-intro", "Opponent attack outcomes split by attack type and previous play."),
+          p(class = "midseason-intro", "Accumulated opponent attack outcomes by attack type. Use the filter to compare all attacks, first-ball attacks or transition attacks."),
           opponent_table_ui,
           h3(style = "margin-top:22px;", "WHERE OPPONENTS SCORED FROM"),
           p(class = "midseason-intro", "Court-side kill distribution based only on left-side (LS) and right-side (RS) labels present in the attack-type names."),
