@@ -2261,8 +2261,10 @@ server <- function(input, output, session) {
     }
     opp[["Previous Play"]] <- toupper(trimws(as.character(opp[["Previous Play"]])))
     for (nm in c("Attempts", "Kills", "Error")) opp[[nm]] <- suppressWarnings(as.numeric(opp[[nm]]))
+    # Keep every named attack type in the data table, including Dump and Overpass.
+    # The separate court-map renderer excludes these non-zone plays.
     opp <- opp[!is.na(opp[["Attack Type"]]) &
-      !grepl("^(overpass|dump)$", trimws(opp[["Attack Type"]]), ignore.case = TRUE), , drop = FALSE]
+      nzchar(trimws(opp[["Attack Type"]])), , drop = FALSE]
 
     phase <- input$midseason_attack_phase_filter
     if (is.null(phase) || !phase %in% c("All", "FB", "Transition")) phase <- "All"
