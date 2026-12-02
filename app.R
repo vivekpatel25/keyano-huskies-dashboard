@@ -2386,11 +2386,11 @@ server <- function(input, output, session) {
                 div(class = paste("midseason-court-zone", left_class),
                   strong("LEFT-SIDE ATTACKS"),
                   span(format(side_kills[["Left"]], big.mark = ",")),
-                  small("Kills · LS-coded attack types")),
+                  tags$small("Kills · LS-coded attack types")),
                 div(class = paste("midseason-court-zone", right_class),
                   strong("RIGHT-SIDE ATTACKS"),
                   span(format(side_kills[["Right"]], big.mark = ",")),
-                  small("Kills · RS-coded attack types"))
+                  tags$small("Kills · RS-coded attack types"))
               ),
               div(class = "midseason-court-baseline", "Opponent attack court · viewed from the opponent's side")
             ),
