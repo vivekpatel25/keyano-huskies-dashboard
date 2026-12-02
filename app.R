@@ -1148,6 +1148,50 @@ ui <- page_fluid(
         .redzone-match-card, .redzone-set-card { break-inside:avoid; box-shadow:none !important; }
         @page { margin:12mm; }
       }
+
+      /* ADDITION: Midseason Review styles only. */
+      .dashboard-header { grid-template-columns:minmax(0,1fr) auto auto auto auto !important; }
+      .midseason-link { display:flex; flex-direction:column; align-items:center; justify-content:center;
+        gap:2px; margin:0 !important; min-width:64px; justify-self:end; grid-column:5; }
+      .midseason-icon-button { border:0; background:transparent; color:#17324d; padding:5px 10px 0;
+        box-shadow:none !important; }
+      .midseason-icon-button:hover,.midseason-icon-button:focus { color:#2F75B5 !important; background:transparent !important; }
+      .midseason-link .athletes-label { font-size:10px; letter-spacing:.08em; font-weight:800; color:#7a8794; }
+      .midseason-review { width:100%; }
+      .midseason-section { background:#fff; border:1px solid #d8e2ec; border-radius:14px;
+        padding:20px; margin:18px 0; box-shadow:0 3px 12px rgba(23,50,77,.045); }
+      .midseason-section h3 { margin:0 0 5px; color:#17324d; font-weight:900; }
+      .midseason-section .midseason-intro { color:#718397; font-size:12px; margin:0 0 15px; }
+      .midseason-summary-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+      .midseason-summary-card { background:#f2f5f8; border:1px solid #e0e7ee; border-radius:10px; padding:14px; }
+      .midseason-summary-label { color:#718397; font-size:10px; font-weight:900; letter-spacing:.08em; text-transform:uppercase; }
+      .midseason-summary-value { color:#17324d; font-size:27px; font-weight:900; margin-top:3px; }
+      .midseason-table-wrap { overflow-x:auto; }
+      .midseason-table { width:100%; border-collapse:collapse; font-size:12px; }
+      .midseason-table th,.midseason-table td { padding:10px 11px; border-bottom:1px solid #e2e9ef; text-align:center; white-space:nowrap; }
+      .midseason-table th { color:#52677b; font-size:10px; text-transform:uppercase; letter-spacing:.05em; border-bottom:2px solid #17324d; }
+      .midseason-table td:first-child,.midseason-table th:first-child { text-align:left; font-weight:800; }
+      .midseason-table tbody tr:nth-child(even) td { background:#f7f9fb; }
+      .midseason-note { color:#718397; font-size:11px; margin-top:10px; line-height:1.5; }
+      .midseason-court { max-width:620px; margin:12px auto 6px; border:4px solid #fff; outline:2px solid #9aa9b6;
+        border-radius:4px; overflow:hidden; background:#f4c98b; box-shadow:0 3px 12px rgba(23,50,77,.10); }
+      .midseason-court-net { background:#17324d; color:#fff; text-align:center; font-size:10px; font-weight:900; letter-spacing:.12em; padding:6px; }
+      .midseason-court-zones { display:grid; grid-template-columns:1fr 1fr; min-height:180px; }
+      .midseason-court-zone { display:flex; flex-direction:column; align-items:center; justify-content:center;
+        gap:7px; border:1px solid rgba(255,255,255,.9); color:#17324d; text-align:center; padding:14px; }
+      .midseason-court-zone strong { font-size:12px; letter-spacing:.08em; }
+      .midseason-court-zone span { font-size:30px; font-weight:900; }
+      .midseason-court-zone small { font-size:10px; color:#52677b; }
+      .midseason-court-zone.lead { background:#b9e2cd; }
+      .midseason-court-zone.other { background:#f5dfbd; }
+      .midseason-court-baseline { background:#fff7e9; color:#52677b; text-align:center; padding:6px; font-size:10px; }
+      @media(max-width:700px) {
+        .dashboard-header { grid-template-columns:minmax(0,1fr) auto auto auto !important; }
+        .midseason-link { grid-column:4; }
+        .reports-link { grid-column:3; }
+        .athletes-link { grid-column:2; }
+        .midseason-summary-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      }
     "))
   ),
 
@@ -1220,6 +1264,18 @@ ui <- page_fluid(
         class = "reports-icon-button"
       ),
       div("REPORTS", class = "athletes-label")
+    ),
+
+    # ADDITION: Midseason Review navigation; existing navigation is unchanged.
+    div(
+      class = "midseason-link",
+      actionButton(
+        "midseason_nav",
+        label = NULL,
+        icon = icon("chart-column"),
+        class = "midseason-icon-button"
+      ),
+      div("MIDSEASON", class = "athletes-label")
     )
   ),
 
@@ -1254,6 +1310,28 @@ server <- function(input, output, session) {
   selected_athlete <- reactiveVal(NULL)
   show_reports <- reactiveVal(FALSE)
   selected_report_file <- reactiveVal(NULL)
+
+  # ADDITION: independent navigation state for the Midseason Review.
+  show_midseason <- reactiveVal(FALSE)
+
+  observeEvent(input$midseason_nav, {
+    show_midseason(!show_midseason())
+    show_athletes(FALSE)
+    selected_athlete(NULL)
+    show_reports(FALSE)
+    selected_report_file(NULL)
+  }, ignoreInit = TRUE)
+
+  # Existing navigation controls also close the additive Midseason Review.
+  observeEvent(input$athletes_nav, { show_midseason(FALSE) }, ignoreInit = TRUE, priority = -1)
+  observeEvent(input$reports_nav, { show_midseason(FALSE) }, ignoreInit = TRUE, priority = -1)
+  lapply(match_windows, function(period) {
+    local({
+      period_id <- paste0("period_", gsub("[^A-Za-z0-9]", "", period))
+      observeEvent(input[[period_id]], { show_midseason(FALSE) },
+                   ignoreInit = TRUE, priority = -1)
+    })
+  })
 
   matches <- reactive({
 
@@ -1432,6 +1510,11 @@ server <- function(input, output, session) {
   # ---------------- PAGE CONTENT ----------------
 
   output$page_content <- renderUI({
+
+    # ADDITION: Midseason Review is a separate page; match/athlete/report logic is untouched.
+    if (show_midseason()) {
+      return(uiOutput("midseason_review_ui"))
+    }
 
     # Individual athlete profile takes priority while the Athletes area is open.
     if (show_athletes() && !is.null(selected_athlete())) {
@@ -2080,6 +2163,288 @@ server <- function(input, output, session) {
             div(class="redzone-summary-card", span("Total errors"), strong(sum(redzone_totals)))
           ),
           if (length(set_blocks)) tagList(set_blocks) else p(class="status-error", "This workbook does not contain Red Zone set sequences yet.")
+        )
+      )
+    )
+  })
+
+
+  # ============================================================
+  # ADDITION: MIDSEASON REVIEW
+  # Source workbooks are kept separately in data/midseason/.
+  # This section reads only those files and does not alter the
+  # existing match, athlete, or report data pipeline.
+  # ============================================================
+
+  midseason_dir <- file.path("data", "midseason")
+  midseason_file <- function(name) file.path(midseason_dir, name)
+
+  read_midseason_excel <- function(name, ...) {
+    path <- midseason_file(name)
+    if (!file.exists(path)) return(NULL)
+    tryCatch(
+      as.data.frame(readxl::read_excel(path, ...), check.names = FALSE),
+      error = function(e) {
+        warning(paste("Midseason workbook could not be read:", name, conditionMessage(e)))
+        NULL
+      }
+    )
+  }
+
+  midseason_colour <- function(value, low = 0, high = 100) {
+    if (!is.finite(value)) return("#f1f3f5")
+    score <- max(0, min(1, (value - low) / max(1e-9, high - low)))
+    palette <- grDevices::colorRampPalette(c("#f6d6d5", "#fff0c2", "#ccebd9"))(101)
+    palette[max(1, min(101, round(score * 100) + 1))]
+  }
+
+  midseason_table <- function(headers, rows, class = "midseason-table") {
+    tags$table(
+      class = class,
+      tags$thead(tags$tr(lapply(headers, tags$th))),
+      tags$tbody(rows)
+    )
+  }
+
+  output$midseason_review_ui <- renderUI({
+    validate(need(dir.exists(midseason_dir),
+                  paste0("Create ", midseason_dir, " and add the four Midseason Review workbooks.")))
+
+    summary_raw <- read_midseason_excel("midseason_summary.xlsx", col_names = FALSE)
+    rotation_raw <- read_midseason_excel("rotation_performance.xlsx", col_names = FALSE)
+    serve_raw <- read_midseason_excel("serve_profile.xlsx")
+    opponent_raw <- read_midseason_excel("opponent_offense.xlsx")
+
+    if (is.null(summary_raw) && is.null(rotation_raw) &&
+        is.null(serve_raw) && is.null(opponent_raw)) {
+      return(div(class = "placeholder-panel",
+        h3("Midseason Review files not found"),
+        p("Add midseason_summary.xlsx, rotation_performance.xlsx, serve_profile.xlsx and opponent_offense.xlsx to data/midseason/.")
+      ))
+    }
+
+    # 1. TEAM SUMMARY
+    summary_cards <- list()
+    summary_details <- data.frame(label = character(), value = character())
+    team_name <- "Huskies"
+    standing <- "—"
+    record <- "—"
+
+    if (!is.null(summary_raw) && nrow(summary_raw) >= 1) {
+      vals <- as.character(unlist(summary_raw[1, , drop = FALSE], use.names = FALSE))
+      vals <- c(vals, rep(NA_character_, max(0, 3 - length(vals))))
+      team_name <- if (!is.na(vals[1]) && nzchar(vals[1])) vals[1] else team_name
+      standing <- if (!is.na(vals[2]) && nzchar(vals[2])) vals[2] else standing
+      record <- if (!is.na(vals[3]) && nzchar(vals[3])) vals[3] else record
+
+      if (nrow(summary_raw) > 1 && ncol(summary_raw) >= 2) {
+        detail_labels <- trimws(as.character(summary_raw[[2]][-1]))
+        detail_labels <- detail_labels[!is.na(detail_labels) & nzchar(detail_labels)]
+        detail_split <- strsplit(detail_labels, ":", fixed = TRUE)
+        summary_details <- data.frame(
+          label = trimws(vapply(detail_split, function(x) x[1], character(1))),
+          value = trimws(vapply(detail_split, function(x) {
+            if (length(x) >= 2) paste(x[-1], collapse = ":") else "—"
+          }, character(1))),
+          stringsAsFactors = FALSE
+        )
+      }
+    }
+
+    summary_cards <- list(
+      div(class = "midseason-summary-card",
+        div(class = "midseason-summary-label", "Conference record"),
+        div(class = "midseason-summary-value", record)),
+      div(class = "midseason-summary-card",
+        div(class = "midseason-summary-label", "Division standing"),
+        div(class = "midseason-summary-value", standing)),
+      div(class = "midseason-summary-card",
+        div(class = "midseason-summary-label", "Team"),
+        div(class = "midseason-summary-value", team_name))
+    )
+
+    detail_rows <- if (nrow(summary_details)) {
+      lapply(seq_len(nrow(summary_details)), function(i) {
+        tags$tr(tags$td(summary_details$label[i]), tags$td(summary_details$value[i]))
+      })
+    } else {
+      list(tags$tr(tags$td(colspan = 2, "No additional team summary rows were found.")))
+    }
+
+    # 2. ROTATION PERFORMANCE
+    rotation_table_ui <- if (!is.null(rotation_raw) && nrow(rotation_raw) > 1) {
+      rot <- rotation_raw
+      rot <- rot[!is.na(rot[[1]]) & grepl("^R[1-6]$", trimws(as.character(rot[[1]]))), , drop = FALSE]
+      if (nrow(rot)) {
+        # Source workbook has no label in its fourth column; preserve its values
+        # and identify it transparently rather than inventing a metric name.
+        rot_headers <- c("Rotation", "PS%", "SO%", "Additional source value")
+        rotation_rows <- lapply(seq_len(nrow(rot)), function(i) {
+          ps <- suppressWarnings(as.numeric(rot[[2]][i]))
+          so <- suppressWarnings(as.numeric(rot[[3]][i]))
+          extra <- suppressWarnings(as.numeric(rot[[4]][i]))
+          tags$tr(
+            tags$td(as.character(rot[[1]][i])),
+            tags$td(style = paste0("background:", midseason_colour(ps), ";font-weight:900;"),
+                    if (is.finite(ps)) sprintf("%.1f%%", ps) else "—"),
+            tags$td(style = paste0("background:", midseason_colour(so), ";font-weight:900;"),
+                    if (is.finite(so)) sprintf("%.1f%%", so) else "—"),
+            tags$td(style = paste0("background:", midseason_colour(extra), ";font-weight:900;"),
+                    if (is.finite(extra)) sprintf("%.1f", extra) else "—")
+          )
+        })
+        midseason_table(rot_headers, rotation_rows)
+      } else div(class = "detail-empty", "No R1–R6 rotation rows found.")
+    } else div(class = "detail-empty", "Rotation workbook is missing or empty.")
+
+    # 3. INDIVIDUAL SERVE PROFILES
+    serve_table_ui <- if (!is.null(serve_raw) && nrow(serve_raw)) {
+      required_serve <- c("#", "Athlete", "Ace", "S Err", "S Att", "S IN%", "A:E")
+      if (all(required_serve %in% names(serve_raw))) {
+        serve <- serve_raw
+        serve_rows <- lapply(seq_len(nrow(serve)), function(i) {
+          ace <- suppressWarnings(as.numeric(serve[["Ace"]][i]))
+          serr <- suppressWarnings(as.numeric(serve[["S Err"]][i]))
+          satt <- suppressWarnings(as.numeric(serve[["S Att"]][i]))
+          sin <- suppressWarnings(as.numeric(serve[["S IN%"]][i]))
+          ae <- suppressWarnings(as.numeric(serve[["A:E"]][i]))
+          sin_pct <- if (is.finite(sin) && abs(sin) <= 1) sin * 100 else sin
+          ae_score <- if (is.finite(serr) && serr == 0 && is.finite(ace) && ace > 0) 100 else if (is.finite(serr) && serr == 0 && is.finite(ace) && ace == 0) NA_real_ else if (is.finite(ae)) ae * 100 else NA_real_
+          ae_label <- if (!is.finite(ae)) "—" else if (serr == 0 && ace > 0) "∞" else if (serr == 0 && ace == 0) "—" else sprintf("%.2f:1", ae)
+          tags$tr(
+            tags$td(as.character(serve[["#"]][i])),
+            tags$td(as.character(serve[["Athlete"]][i])),
+            tags$td(if (is.finite(ace)) as.character(round(ace)) else "—"),
+            tags$td(if (is.finite(serr)) as.character(round(serr)) else "—"),
+            tags$td(if (is.finite(satt)) as.character(round(satt)) else "—"),
+            tags$td(style = paste0("background:", midseason_colour(sin_pct), ";font-weight:900;"),
+                    if (is.finite(sin_pct)) sprintf("%.1f%%", sin_pct) else "—"),
+            tags$td(style = paste0("background:", midseason_colour(ae_score, 0, 100), ";font-weight:900;"),
+                    ae_label)
+          )
+        })
+        midseason_table(c("#", "Athlete", "Aces", "Serve errors", "Serve attempts", "Serve in %", "Ace:Error"), serve_rows)
+      } else div(class = "detail-empty",
+        paste("Serve profile workbook is missing expected columns:", paste(setdiff(required_serve, names(serve_raw)), collapse = ", ")))
+    } else div(class = "detail-empty", "Serve profile workbook is missing or empty.")
+
+    # 4. OPPONENT OFFENCE TABLE + COURT SIDE SUMMARY
+    opponent_table_ui <- div(class = "detail-empty", "Opponent offence workbook is missing or empty.")
+    court_ui <- div(class = "detail-empty", "No opponent attack-side data is available.")
+    if (!is.null(opponent_raw) && nrow(opponent_raw)) {
+      opp <- opponent_raw
+      expected_opp <- c("Attack Type", "Previous Play", "Attempts", "Kills", "Error",
+                        "FB Eff.", "Transition Eff.", "Total Eff.")
+      if (all(expected_opp %in% names(opp))) {
+        opp[["Attack Type"]] <- as.character(opp[["Attack Type"]])
+        for (nm in c("Attempts", "Kills", "Error", "FB Eff.", "Transition Eff.", "Total Eff.")) {
+          opp[[nm]] <- suppressWarnings(as.numeric(as.character(opp[[nm]])))
+        }
+        # The source workbook uses merged attack-type cells. Fill those labels down
+        # only for display and aggregation; all counts remain as supplied.
+        for (i in seq_len(nrow(opp))) {
+          if (is.na(opp[["Attack Type"]][i]) || !nzchar(trimws(opp[["Attack Type"]][i]))) {
+            if (i > 1) opp[["Attack Type"]][i] <- opp[["Attack Type"]][i - 1]
+          }
+        }
+        opp[["Previous Play"]] <- ifelse(is.na(opp[["Previous Play"]]) | !nzchar(as.character(opp[["Previous Play"]])),
+                                          "—", as.character(opp[["Previous Play"]]))
+        opp_rows <- lapply(seq_len(nrow(opp)), function(i) {
+          fmt_eff <- function(x) if (is.finite(x)) sprintf("%.3f", x) else "—"
+          tags$tr(
+            tags$td(as.character(opp[["Attack Type"]][i])),
+            tags$td(as.character(opp[["Previous Play"]][i])),
+            tags$td(if (is.finite(opp[["Attempts"]][i])) as.character(round(opp[["Attempts"]][i])) else "—"),
+            tags$td(if (is.finite(opp[["Kills"]][i])) as.character(round(opp[["Kills"]][i])) else "—"),
+            tags$td(if (is.finite(opp[["Error"]][i])) as.character(round(opp[["Error"]][i])) else "—"),
+            tags$td(fmt_eff(opp[["FB Eff."]][i])),
+            tags$td(fmt_eff(opp[["Transition Eff."]][i])),
+            tags$td(fmt_eff(opp[["Total Eff."]][i]))
+          )
+        })
+        opponent_table_ui <- div(class = "midseason-table-wrap",
+          midseason_table(c("Attack type", "Previous play", "Attempts", "Kills", "Errors",
+                            "FB efficiency", "Transition efficiency", "Total efficiency"), opp_rows))
+
+        # Only attack labels explicitly tagged LS/RS in the workbook are assigned
+        # to a court side. Unlabelled attack codes are not guessed or reclassified.
+        side_kills <- c(Left = 0, Right = 0)
+        for (side in c("Left", "Right")) {
+          marker <- if (side == "Left") "\\(LS" else "\\(RS"
+          selected <- grepl(marker, opp[["Attack Type"]], ignore.case = TRUE)
+          side_kills[side] <- sum(opp[["Kills"]][selected], na.rm = TRUE)
+        }
+        total_mapped <- sum(side_kills)
+        if (total_mapped > 0) {
+          lead_side <- names(which.max(side_kills))
+          left_class <- if (lead_side == "Left") "lead" else "other"
+          right_class <- if (lead_side == "Right") "lead" else "other"
+          court_ui <- tagList(
+            div(class = "midseason-court",
+              div(class = "midseason-court-net", "NET"),
+              div(class = "midseason-court-zones",
+                div(class = paste("midseason-court-zone", left_class),
+                  strong("LEFT-SIDE ATTACKS"),
+                  span(format(side_kills[["Left"]], big.mark = ",")),
+                  small("Kills · LS-coded attack types")),
+                div(class = paste("midseason-court-zone", right_class),
+                  strong("RIGHT-SIDE ATTACKS"),
+                  span(format(side_kills[["Right"]], big.mark = ",")),
+                  small("Kills · RS-coded attack types"))
+              ),
+              div(class = "midseason-court-baseline", "Opponent attack court · viewed from the opponent's side")
+            ),
+            p(class = "midseason-note",
+              paste0("Court-side comparison uses ", total_mapped,
+                     " kills from attack types explicitly labelled LS or RS. Other attack types without a side label are excluded; no location has been inferred for them."))
+          )
+        } else {
+          court_ui <- div(class = "detail-empty",
+            "The opponent workbook does not contain attack types explicitly tagged LS or RS, so a court-side comparison cannot be calculated.")
+        }
+      } else {
+        opponent_table_ui <- div(class = "detail-empty",
+          paste("Opponent offence workbook is missing expected columns:", paste(setdiff(expected_opp, names(opp)), collapse = ", ")))
+      }
+    }
+
+    tagList(
+      div(class = "midseason-review",
+        div(class = "section-heading-row",
+          div(h2("Midseason Review"),
+              p(class = "section-intro", "Keyano Huskies · ACAC · 2026–27")),
+          span(class = "data-status", "MIDSEASON DATA")
+        ),
+
+        div(class = "midseason-section",
+          h3("TEAM OVERVIEW"),
+          p(class = "midseason-intro", "Conference record and standing, followed by the remaining team summary details."),
+          div(class = "midseason-summary-grid", summary_cards),
+          div(class = "midseason-table-wrap", style = "margin-top:14px;",
+            midseason_table(c("Team summary", "Value"), detail_rows))
+        ),
+
+        div(class = "midseason-section",
+          h3("ROTATION PERFORMANCE"),
+          p(class = "midseason-intro", "Rotation performance with blowout sets excluded, as supplied in the source workbook. Higher percentages are shaded greener."),
+          div(class = "midseason-table-wrap", rotation_table_ui),
+          p(class = "midseason-note", "The fourth source column has no header in the workbook. Its values are shown without assigning an unverified metric name.")
+        ),
+
+        div(class = "midseason-section",
+          h3("PLAYER SERVE PROFILES"),
+          p(class = "midseason-intro", "Individual serve volume, serve-in percentage and ace-to-error ratio. Higher serve-in percentages and ace-to-error ratios are shaded greener."),
+          div(class = "midseason-table-wrap", serve_table_ui),
+          p(class = "midseason-note", "Ace:Error is displayed as the source A:E value in an X:1 format (aces per service error). An infinite ratio is shown when a player has aces and no service errors.")
+        ),
+
+        div(class = "midseason-section",
+          h3("OPPONENT OFFENCE"),
+          p(class = "midseason-intro", "Opponent attack outcomes split by attack type and previous play."),
+          opponent_table_ui,
+          h3(style = "margin-top:22px;", "WHERE OPPONENTS SCORED FROM"),
+          p(class = "midseason-intro", "Court-side kill distribution based only on left-side (LS) and right-side (RS) labels present in the attack-type names."),
+          court_ui
         )
       )
     )
