@@ -1187,6 +1187,12 @@ ui <- page_fluid(
       .attack-efficiency-table th { font-size:11px; }
       .attack-efficiency-table td { padding:12px 14px; }
       .midseason-attack-filter-row { display:flex; justify-content:flex-end; margin:0 0 12px; }
+      .midseason-attack-data-table { margin:0 0 18px; border:1px solid #d8e0e7; border-radius:9px; padding:12px 14px 6px; background:#fff; }
+      .midseason-attack-data-table h4 { margin:0 0 10px; color:#17324d; font-size:15px; font-weight:900; }
+      .midseason-attack-data-table .attack-efficiency-table { margin-bottom:0; }
+      .midseason-attack-data-table .attack-efficiency-table th,
+      .midseason-attack-data-table .attack-efficiency-table td { text-align:center !important; vertical-align:middle; }
+
       .midseason-court-map { border:3px solid #17324d; border-radius:8px; overflow:hidden; background:#f4f7f9; }
       .midseason-court-map .midseason-court-net { background:#17324d; color:#fff; text-align:center; padding:8px; font-size:12px; font-weight:900; letter-spacing:.12em; }
       .midseason-court-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); grid-template-rows:repeat(2,minmax(175px,auto)); }
@@ -2239,6 +2245,90 @@ server <- function(input, output, session) {
   }
 
 
+
+  output$midseason_attack_table_display <- renderUI({
+    opp <- read_midseason_excel("opponent_offense.xlsx")
+    required <- c("Attack Type", "Previous Play", "Attempts", "Kills", "Error")
+    if (is.null(opp) || !all(required %in% names(opp))) {
+      return(div(class = "detail-empty", "Opponent attack workbook is missing required attack data."))
+    }
+
+    opp[["Attack Type"]] <- as.character(opp[["Attack Type"]])
+    for (i in seq_len(nrow(opp))) {
+      if (is.na(opp[["Attack Type"]][i]) || !nzchar(trimws(opp[["Attack Type"]][i]))) {
+        if (i > 1) opp[["Attack Type"]][i] <- opp[["Attack Type"]][i - 1]
+      }
+    }
+    opp[["Previous Play"]] <- toupper(trimws(as.character(opp[["Previous Play"]])))
+    for (nm in c("Attempts", "Kills", "Error")) opp[[nm]] <- suppressWarnings(as.numeric(opp[[nm]]))
+    opp <- opp[!is.na(opp[["Attack Type"]]) &
+      !grepl("^(overpass|dump)$", trimws(opp[["Attack Type"]]), ignore.case = TRUE), , drop = FALSE]
+
+    phase <- input$midseason_attack_phase_filter
+    if (is.null(phase) || !phase %in% c("All", "FB", "Transition")) phase <- "All"
+    safe_sum <- function(x) sum(x[is.finite(x)], na.rm = TRUE)
+    eff <- function(k, e, a) if (a > 0) (k - e) / a else NA_real_
+    attack_names <- unique(opp[["Attack Type"]])
+    rows <- lapply(attack_names, function(nm) {
+      z <- opp[opp[["Attack Type"]] == nm, , drop = FALSE]
+      fb <- z[z[["Previous Play"]] %in% c("FB", "FIRST BALL"), , drop = FALSE]
+      tr <- z[z[["Previous Play"]] == "TRANSITION", , drop = FALSE]
+      a <- safe_sum(z[["Attempts"]]); k <- safe_sum(z[["Kills"]]); e <- safe_sum(z[["Error"]])
+      fa <- safe_sum(fb[["Attempts"]]); fk <- safe_sum(fb[["Kills"]]); fe <- safe_sum(fb[["Error"]])
+      ta <- safe_sum(tr[["Attempts"]]); tk <- safe_sum(tr[["Kills"]]); te <- safe_sum(tr[["Error"]])
+      data.frame(
+        `Attack Type` = nm,
+        Attempts = if (phase == "FB") fa else if (phase == "Transition") ta else a,
+        Kills = if (phase == "FB") fk else if (phase == "Transition") tk else k,
+        Errors = if (phase == "FB") fe else if (phase == "Transition") te else e,
+        `FB Eff.` = eff(fk, fe, fa),
+        `Transition Eff.` = eff(tk, te, ta),
+        `Total Eff.` = eff(k, e, a),
+        `Selected Eff.` = if (phase == "FB") eff(fk, fe, fa) else if (phase == "Transition") eff(tk, te, ta) else eff(k, e, a),
+        check.names = FALSE
+      )
+    })
+    tab <- if (length(rows)) do.call(rbind, rows) else data.frame()
+    if (!nrow(tab)) return(div(class = "detail-empty", "No attacks are available for this filter."))
+
+    eff_colour <- function(x) {
+      if (!is.finite(x)) return("#edf0f3")
+      stops <- c(-0.20, 0.10, 0.25, 0.40, 0.60)
+      cols <- c("#f4d8d6", "#f5e8c9", "#e9edcf", "#d4e9d8", "#b9dfcc")
+      x <- max(min(x, max(stops)), min(stops))
+      j <- max(which(stops <= x))
+      if (j == length(stops)) return(cols[j])
+      t <- (x - stops[j]) / (stops[j + 1] - stops[j])
+      c1 <- grDevices::col2rgb(cols[j]); c2 <- grDevices::col2rgb(cols[j + 1])
+      grDevices::rgb((c1[1,1] + t * (c2[1,1] - c1[1,1]))/255,
+        (c1[2,1] + t * (c2[2,1] - c1[2,1]))/255,
+        (c1[3,1] + t * (c2[3,1] - c1[3,1]))/255)
+    }
+    if (phase == "All") {
+      eff_cols <- c("FB Eff.", "Transition Eff.", "Total Eff.")
+    } else {
+      eff_cols <- "Selected Eff."
+    }
+    headers <- c("Attack Type", "Attempts", "Kills", "Errors", eff_cols)
+    body <- lapply(seq_len(nrow(tab)), function(i) {
+      cells <- lapply(headers, function(nm) {
+        v <- tab[[nm]][i]
+        if (nm == "Attack Type") tags$td(as.character(v), style = "font-weight:800;")
+        else if (nm %in% c("Attempts", "Kills", "Errors")) tags$td(as.character(as.integer(round(v))))
+        else tags$td(if (is.finite(v)) sprintf("%.3f", v) else "—",
+          style = paste0("background:", eff_colour(as.numeric(v)), ";font-weight:800;"))
+      })
+      tags$tr(cells)
+    })
+    div(class = "midseason-attack-data-table",
+      h4("ATTACK TYPE DATA TABLE"),
+      tags$div(class = "table-responsive",
+        tags$table(class = "table table-sm table-striped attack-efficiency-table",
+          tags$thead(tags$tr(lapply(headers, tags$th))),
+          tags$tbody(body)))
+    )
+  })
+
   output$midseason_attack_zone_display <- renderUI({
     opp <- read_midseason_excel("opponent_offense.xlsx")
     if (is.null(opp) || !all(c("Attack Type", "Previous Play", "Attempts", "Kills", "Error") %in% names(opp))) {
@@ -2293,7 +2383,7 @@ server <- function(input, output, session) {
     # Attack types are positioned to match the supplied court-zone sketch.
     zone_map <- list(
       "LEFT FRONT" = c("Go (LS IS)", "Hut (LS OOS)"),
-      "MIDDLE FRONT" = c("31", "51", "61", "Dump"),
+      "MIDDLE FRONT" = c("31", "51", "61"),
       "RIGHT FRONT" = c("Red (RS IS)", "Five (RS OOS)"),
       "LEFT BACK" = character(0),
       "MIDDLE BACK" = c("BIC"),
@@ -2508,6 +2598,8 @@ server <- function(input, output, session) {
           choices = c("Overall" = "All", "First Ball" = "FB", "Transition" = "Transition"),
           selected = "All", width = "190px")
       ),
+      uiOutput("midseason_attack_table_display"),
+      h4("ATTACK ZONE MAP", style = "margin:18px 0 10px;"),
       uiOutput("midseason_attack_zone_display")
     )
 
