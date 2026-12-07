@@ -3998,8 +3998,20 @@ server <- function(input, output, session) {
       }), .groups = "drop") |>
       arrange(match(Rotation, paste0("Ro", 1:6)))
 
+    # Hitting percentage must be calculated from the aggregated attack counts,
+    # not summed from match-level H% values:
+    # H% = (Kills - Attack Errors) / Attack Attempts.
+    if (all(c("Kill", "A Err", "Att", "H %") %in% names(d))) {
+      d[["H %"]] <- ifelse(
+        is.finite(d[["Att"]]) & d[["Att"]] > 0,
+        (d[["Kill"]] - d[["A Err"]]) / d[["Att"]],
+        NA_real_
+      )
+    }
+
     # AVG row: average the three rate metrics requested; sum all other metrics.
-    metric_cols <- setdiff(names(d), "Rotation")
+    # H% is recalculated from the combined AVG counts below.
+    metric_cols <- setdiff(names(d), c("Rotation", "H %"))
     avg <- as.list(rep(NA_real_, length(names(d))))
     names(avg) <- names(d)
     avg$Rotation <- "AVG"
@@ -4012,6 +4024,14 @@ server <- function(input, output, session) {
         avg[[nm]] <- mean(x)
       } else {
         avg[[nm]] <- sum(x)
+      }
+    }
+    if (all(c("Kill", "A Err", "Att", "H %") %in% names(d))) {
+      avg_att <- avg[["Att"]]
+      avg[["H %"]] <- if (is.finite(avg_att) && avg_att > 0) {
+        (avg[["Kill"]] - avg[["A Err"]]) / avg_att
+      } else {
+        NA_real_
       }
     }
     display_data <- bind_rows(d, as.data.frame(avg, check.names = FALSE))
